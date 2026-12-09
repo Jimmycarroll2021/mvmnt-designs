@@ -1,0 +1,34 @@
+# MVMNT Design
+
+> MVMNT Design is a brand and web design studio in Canberra and Sydney, making bespoke brand identities, websites and booking journeys for private practices and ambitious brands.
+
+## Services
+
+- Web design: bespoke websites, copywriting and booking journeys.
+- Medical practice websites: practice websites with clinical copywriting, patient intake and booking integrations (for example Cliniko, Halaxy and Stripe, scoped per project). Copywriting is AHPRA-aware; final content is reviewed by the practice.
+- Branding: visual identity, art direction, typography and copywriting.
+- Shopify development: store starters, bespoke theme development, and purpose-built apps and automation. Shopify work is scoped individually.
+
+## Pricing (AUD, as published)
+
+- Solo Specialist: $4,800, indicative delivery 5 to 7 days.
+- Boutique Clinic: $8,800, indicative delivery 10 to 14 days.
+- Practice Transformation: from $16,500, indicative delivery 3 to 4 weeks.
+- Studio Care & Support: $395 a month for managed hosting, backups, security monitoring and two hours of content updates.
+
+## Selected work
+
+- GEAR Endurance Fuel: pre-launch brand and digital experience.
+- Hali Institute of Restorative Medicine: website for a specialist practice in Canberra.
+- MVMNT Club Custom Apparel Engine: headless commerce platform for Australian cycling clubs.
+
+## Links
+
+- [Home](https://mvmntdesign.com/): studio overview, packages and FAQs
+- [Web design Canberra](https://mvmntdesign.com/web-design-canberra)
+- [Medical practice website design](https://mvmntdesign.com/medical-practice-website-design)
+- [Branding Canberra](https://mvmntdesign.com/branding-canberra)
+- [Shopify developer](https://mvmntdesign.com/shopify-developer)
+- [Pricing](https://mvmntdesign.com/pricing): packages and Studio Care
+- [Selected work](https://mvmntdesign.com/work): case studies
+- [Privacy](https://mvmntdesign.com/privacy)
