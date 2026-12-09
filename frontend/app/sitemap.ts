@@ -17,6 +17,8 @@ const STATIC_ROUTES: {path: string; priority: number; changeFrequency: 'weekly' 
   {path: '/pricing', priority: 0.9, changeFrequency: 'monthly'},
   {path: '/work', priority: 0.8, changeFrequency: 'monthly'},
   {path: '/privacy', priority: 0.3, changeFrequency: 'monthly'},
+  // Plain-text site summary for LLMs (public/llms.txt, llmstxt.org format).
+  {path: '/llms.txt', priority: 0.3, changeFrequency: 'monthly'},
 ]
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
