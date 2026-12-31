@@ -8,8 +8,8 @@ Run against a running server, for example:
 Checks:
   1. Every route in ROUTES returns 200 with a self-canonical (canonical == SITE_URL + path).
   2. An unknown slug returns 404 and is noindex.
-  3. /robots.txt references SITE_URL in its Sitemap line and does not disallow the whole site
-     (production, the default), or disallows all (--preview).
+  3. /robots.txt has the exact Host and Sitemap lines for SITE_URL and does not disallow the whole site
+     (production, the default), or is a single * group that disallows all (--preview).
   4. /sitemap.xml lists only SITE_URL hosts and includes every route in ROUTES.
   5. Every route's FAQPage JSON-LD matches its visible FAQ exactly (homepage must have one).
   6. Every route has exactly one H1 and a unique <title> and meta description.
@@ -29,6 +29,7 @@ import json
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 # Add each planned page here when its route ships.
@@ -199,10 +200,21 @@ def main() -> int:
     check(status == 200, f"/robots.txt status {status}")
     disallow_all = re.search(r"^Disallow: /\s*$", robots, re.M) is not None
     if args.preview:
-        check(disallow_all, "preview robots disallows the whole site")
+        check(
+            robots_groups(robots) == [{"agents": ["*"], "rules": ["disallow: /"]}],
+            "preview robots is one * group that disallows the whole site",
+        )
     else:
         check(not disallow_all, "production robots does not disallow the whole site")
-        check(f"Sitemap: {site}/sitemap.xml" in robots, "robots Sitemap uses SITE_URL")
+        check(
+            re.search(rf"^Sitemap: {re.escape(site)}/sitemap\.xml$", robots, re.M)
+            is not None,
+            "robots Sitemap line is SITE_URL/sitemap.xml",
+        )
+        check(
+            re.search(rf"^Host: {re.escape(site)}$", robots, re.M) is not None,
+            "robots Host line is SITE_URL",
+        )
         check(
             "Disallow: /api/" in robots and "Disallow: /studio/" in robots,
             "robots disallows /api/ and /studio/",
@@ -215,7 +227,11 @@ def main() -> int:
         status == 200 and len(locs) > 0,
         f"/sitemap.xml status {status}, {len(locs)} URLs",
     )
-    check(all(loc.startswith(site) for loc in locs), "every sitemap URL uses SITE_URL")
+    origin = urllib.parse.urlsplit(site)[:2]
+    check(
+        all(urllib.parse.urlsplit(loc)[:2] == origin for loc in locs),
+        "every sitemap URL is on SITE_URL's scheme and host",
+    )
     for path in ROUTES:
         check(
             any(norm(loc) == norm(site + path) for loc in locs), f"sitemap lists {path}"
@@ -310,8 +326,8 @@ def main() -> int:
     print("11. llms.txt")
     status, llms = fetch(base + "/llms.txt")
     check(
-        status == 200 and llms.startswith("# "),
-        f"/llms.txt status {status} with an H1",
+        status == 200 and llms.startswith("# MVMNT Design\n"),
+        f"/llms.txt status {status} with the H1 '# MVMNT Design'",
     )
     links = {
         norm(u): d.strip()
