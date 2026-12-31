@@ -20,10 +20,9 @@ const STATIC_ROUTES: {path: string; priority: number; changeFrequency: 'weekly' 
 ]
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const now = new Date()
+  // No lastModified on static routes: the app has no real edit date for them, only the build time.
   const entries: MetadataRoute.Sitemap = STATIC_ROUTES.map((r) => ({
     url: absoluteUrl(r.path),
-    lastModified: now,
     priority: r.priority,
     changeFrequency: r.changeFrequency,
   }))
@@ -39,7 +38,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       seen.add(path)
       entries.push({
         url: absoluteUrl(path),
-        lastModified: p._updatedAt ? new Date(p._updatedAt) : now,
+        ...(p._updatedAt ? {lastModified: new Date(p._updatedAt)} : {}),
         priority: p._type === 'page' ? 0.8 : 0.6,
         changeFrequency: p._type === 'page' ? 'monthly' : 'yearly',
       })
