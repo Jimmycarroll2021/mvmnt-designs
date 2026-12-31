@@ -21,7 +21,7 @@ import {
 const PATH = '/pricing';
 const TITLE = 'Website Design Cost in Australia | MVMNT Design';
 const DESCRIPTION =
-  'Published pricing: Solo Specialist $4,800, Boutique Clinic $8,800, Practice Transformation from $16,500, Studio Care $395 a month (AUD).';
+  'Web design pricing from a Canberra and Sydney studio: Solo Specialist $4,800, Boutique Clinic $8,800, Practice Transformation from $16,500 (AUD).';
 
 export const metadata = pageMetadata({
   title: TITLE,

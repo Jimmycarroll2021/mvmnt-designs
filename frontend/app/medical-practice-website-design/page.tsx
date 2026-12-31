@@ -21,7 +21,7 @@ import { breadcrumbNode, type Crumb, faqPageNode, graph, packageOffer, serviceNo
 const PATH = '/medical-practice-website-design';
 const TITLE = 'Medical Practice Website Design | MVMNT Design';
 const DESCRIPTION =
-  'Websites for private practices, solo specialists and multi-location clinics. Clinical copywriting, patient intake, booking integrations. From $4,800 AUD.';
+  'Medical practice websites from a Canberra and Sydney studio: clinical copywriting, patient intake and booking integrations. From $4,800 AUD.';
 
 export const metadata = pageMetadata({
   title: TITLE,
