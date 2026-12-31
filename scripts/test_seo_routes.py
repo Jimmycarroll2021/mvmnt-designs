@@ -8,7 +8,8 @@ Run against a running server, for example:
 Checks:
   1. Every route in ROUTES returns 200 with a self-canonical (canonical == SITE_URL + path).
   2. An unknown slug returns 404 and is noindex.
-  3. /robots.txt references SITE_URL in its Sitemap line (production) or disallows all (preview).
+  3. /robots.txt references SITE_URL in its Sitemap line and does not disallow the whole site
+     (production, the default), or disallows all (--preview).
   4. /sitemap.xml lists only SITE_URL hosts and includes every route in ROUTES.
   5. Every route's FAQPage JSON-LD matches its visible FAQ exactly (homepage must have one).
   6. Every route has exactly one H1 and a unique <title> and meta description.
@@ -17,8 +18,8 @@ Checks:
   9. A request for DUPLICATE_HOST is served (200, no redirect) until the domain cutover (S13).
  10. No sitemap entry for a route in ROUTES carries a lastmod (the app has no real edit date for them).
  11. /llms.txt is 200 and links every route in ROUTES at SITE_URL with that page's meta description.
- 12. Production robots.txt gives every AI crawler in AI_CRAWLERS its own group, and every group
-     carries CONTENT_SIGNAL.
+ 12. Production robots.txt has exactly one group each for * and every AI crawler in AI_CRAWLERS,
+     each naming only that agent, with the same rules and CONTENT_SIGNAL, and no other group.
 Exit code 0 on pass, 1 on any failure.
 """
 
@@ -140,10 +141,30 @@ def visible_faqs(doc: str) -> list[tuple[str, str]]:
     return [(strip(q), strip(a)) for q, a in pairs]
 
 
+def robots_groups(text: str) -> list[dict]:
+    """Groups as RFC 9309 reads them: consecutive User-Agent lines share the rules that follow."""
+    groups: list[dict] = []
+    for line in text.splitlines():
+        key, _, value = line.partition(":")
+        key, value = key.strip().lower(), value.strip()
+        if key == "user-agent":
+            if not groups or groups[-1]["rules"]:
+                groups.append({"agents": [], "rules": []})
+            groups[-1]["agents"].append(value)
+        elif key in ("allow", "disallow", "content-signal") and groups:
+            groups[-1]["rules"].append(f"{key}: {value}")
+    return groups
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="http://127.0.0.1:3000")
     ap.add_argument("--site-url", default="https://mvmntdesign.com")
+    ap.add_argument(
+        "--preview",
+        action="store_true",
+        help="the server is a preview or local non-production build (robots must disallow all)",
+    )
     args = ap.parse_args()
     base, site = args.base.rstrip("/"), args.site_url.rstrip("/")
     failures: list[str] = []
@@ -176,15 +197,11 @@ def main() -> int:
     print("3. robots.txt")
     status, robots = fetch(base + "/robots.txt")
     check(status == 200, f"/robots.txt status {status}")
-    preview = (
-        re.search(r"^Disallow: /\s*$", robots, re.M) is not None
-        and "Allow: /\n" not in robots
-    )
-    if preview:
-        print(
-            "  [INFO] non-production robots (disallow all); Sitemap line not expected"
-        )
+    disallow_all = re.search(r"^Disallow: /\s*$", robots, re.M) is not None
+    if args.preview:
+        check(disallow_all, "preview robots disallows the whole site")
     else:
+        check(not disallow_all, "production robots does not disallow the whole site")
         check(f"Sitemap: {site}/sitemap.xml" in robots, "robots Sitemap uses SITE_URL")
         check(
             "Disallow: /api/" in robots and "Disallow: /studio/" in robots,
@@ -307,15 +324,29 @@ def main() -> int:
         )
 
     print("12. robots.txt AI crawlers")
-    if preview:
-        print("  [INFO] non-production robots; AI crawler groups not expected")
+    if args.preview:
+        print("  [INFO] preview robots; AI crawler groups not expected")
     else:
-        for ua in AI_CRAWLERS:
-            check(f"User-Agent: {ua}\n" in robots, f"robots has a group for {ua}")
+        groups = robots_groups(robots)
+        rules = sorted(
+            [
+                "allow: /",
+                "disallow: /api/",
+                "disallow: /studio/",
+                f"content-signal: {CONTENT_SIGNAL}",
+            ]
+        )
+        for ua in ["*", *AI_CRAWLERS]:
+            mine = [g for g in groups if ua in g["agents"]]
+            check(
+                len(mine) == 1
+                and mine[0]["agents"] == [ua]
+                and sorted(mine[0]["rules"]) == rules,
+                f"robots has one group for {ua} alone, with the shared rules and the signal",
+            )
         check(
-            robots.count(f"Content-Signal: {CONTENT_SIGNAL}\n")
-            == robots.count("User-Agent: "),
-            "every robots group carries the Content-Signal",
+            len(groups) == 1 + len(AI_CRAWLERS),
+            f"robots has {len(groups)} groups, expected {1 + len(AI_CRAWLERS)}",
         )
 
     print(f"\n{'PASS' if not failures else 'FAIL'}: {len(failures)} failure(s)")
