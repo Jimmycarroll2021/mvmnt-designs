@@ -8,7 +8,8 @@ Run against a running server, for example:
 Checks:
   1. Every route in ROUTES returns 200 with a self-canonical (canonical == SITE_URL + path).
   2. An unknown slug returns 404 and is noindex.
-  3. /robots.txt references SITE_URL in its Sitemap line (production) or disallows all (preview).
+  3. /robots.txt has the exact Host and Sitemap lines for SITE_URL and does not disallow the whole site
+     (production, the default), or is a single * group that disallows all (--preview).
   4. /sitemap.xml lists only SITE_URL hosts and includes every route in ROUTES.
   5. Every route's FAQPage JSON-LD matches its visible FAQ exactly (homepage must have one).
   6. Every route has exactly one H1 and a unique <title> and meta description.
@@ -17,6 +18,8 @@ Checks:
   9. A request for DUPLICATE_HOST is served (200, no redirect) until the domain cutover (S13).
  10. No sitemap entry for a route in ROUTES carries a lastmod (the app has no real edit date for them).
  11. /llms.txt is 200 and links every route in ROUTES at SITE_URL with that page's meta description.
+ 12. Production robots.txt has exactly one group each for * and every AI crawler in AI_CRAWLERS,
+     each naming only that agent, with the same rules and CONTENT_SIGNAL, and no other group.
 Exit code 0 on pass, 1 on any failure.
 """
 
@@ -26,6 +29,7 @@ import json
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 
 # Add each planned page here when its route ships.
@@ -61,6 +65,23 @@ PLACES = ("Canberra", "Sydney")
 # URLs, the vercel.app Search Console property and possibly the Sanity preview still use it.
 # Its redirect to SITE_URL is a domain cutover step (S13 in NOTES-for-Jimmy.md).
 DUPLICATE_HOST = "mvmnt-designs.vercel.app"
+
+# Must match frontend/app/robots.ts.
+CONTENT_SIGNAL = "search=yes, ai-input=yes, ai-train=yes"
+AI_CRAWLERS = [
+    "GPTBot",
+    "OAI-SearchBot",
+    "ChatGPT-User",
+    "ClaudeBot",
+    "Claude-SearchBot",
+    "Claude-User",
+    "Google-Extended",
+    "PerplexityBot",
+    "Perplexity-User",
+    "Applebot-Extended",
+    "CCBot",
+    "Meta-ExternalAgent",
+]
 
 
 def fetch(url: str) -> tuple[int, str]:
@@ -121,10 +142,30 @@ def visible_faqs(doc: str) -> list[tuple[str, str]]:
     return [(strip(q), strip(a)) for q, a in pairs]
 
 
+def robots_groups(text: str) -> list[dict]:
+    """Groups as RFC 9309 reads them: consecutive User-Agent lines share the rules that follow."""
+    groups: list[dict] = []
+    for line in text.splitlines():
+        key, _, value = line.partition(":")
+        key, value = key.strip().lower(), value.strip()
+        if key == "user-agent":
+            if not groups or groups[-1]["rules"]:
+                groups.append({"agents": [], "rules": []})
+            groups[-1]["agents"].append(value)
+        elif key in ("allow", "disallow", "content-signal") and groups:
+            groups[-1]["rules"].append(f"{key}: {value}")
+    return groups
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="http://127.0.0.1:3000")
     ap.add_argument("--site-url", default="https://mvmntdesign.com")
+    ap.add_argument(
+        "--preview",
+        action="store_true",
+        help="the server is a preview or local non-production build (robots must disallow all)",
+    )
     args = ap.parse_args()
     base, site = args.base.rstrip("/"), args.site_url.rstrip("/")
     failures: list[str] = []
@@ -157,16 +198,23 @@ def main() -> int:
     print("3. robots.txt")
     status, robots = fetch(base + "/robots.txt")
     check(status == 200, f"/robots.txt status {status}")
-    preview = (
-        re.search(r"^Disallow: /\s*$", robots, re.M) is not None
-        and "Allow: /\n" not in robots
-    )
-    if preview:
-        print(
-            "  [INFO] non-production robots (disallow all); Sitemap line not expected"
+    disallow_all = re.search(r"^Disallow: /\s*$", robots, re.M) is not None
+    if args.preview:
+        check(
+            robots_groups(robots) == [{"agents": ["*"], "rules": ["disallow: /"]}],
+            "preview robots is one * group that disallows the whole site",
         )
     else:
-        check(f"Sitemap: {site}/sitemap.xml" in robots, "robots Sitemap uses SITE_URL")
+        check(not disallow_all, "production robots does not disallow the whole site")
+        check(
+            re.search(rf"^Sitemap: {re.escape(site)}/sitemap\.xml$", robots, re.M)
+            is not None,
+            "robots Sitemap line is SITE_URL/sitemap.xml",
+        )
+        check(
+            re.search(rf"^Host: {re.escape(site)}$", robots, re.M) is not None,
+            "robots Host line is SITE_URL",
+        )
         check(
             "Disallow: /api/" in robots and "Disallow: /studio/" in robots,
             "robots disallows /api/ and /studio/",
@@ -179,7 +227,11 @@ def main() -> int:
         status == 200 and len(locs) > 0,
         f"/sitemap.xml status {status}, {len(locs)} URLs",
     )
-    check(all(loc.startswith(site) for loc in locs), "every sitemap URL uses SITE_URL")
+    origin = urllib.parse.urlsplit(site)[:2]
+    check(
+        all(urllib.parse.urlsplit(loc)[:2] == origin for loc in locs),
+        "every sitemap URL is on SITE_URL's scheme and host",
+    )
     for path in ROUTES:
         check(
             any(norm(loc) == norm(site + path) for loc in locs), f"sitemap lists {path}"
@@ -274,8 +326,8 @@ def main() -> int:
     print("11. llms.txt")
     status, llms = fetch(base + "/llms.txt")
     check(
-        status == 200 and llms.startswith("# "),
-        f"/llms.txt status {status} with an H1",
+        status == 200 and llms.startswith("# MVMNT Design\n"),
+        f"/llms.txt status {status} with the H1 '# MVMNT Design'",
     )
     links = {
         norm(u): d.strip()
@@ -285,6 +337,32 @@ def main() -> int:
         check(
             links.get(norm(site + path)) == meta.get(path),
             f"/llms.txt links {path} with its meta description",
+        )
+
+    print("12. robots.txt AI crawlers")
+    if args.preview:
+        print("  [INFO] preview robots; AI crawler groups not expected")
+    else:
+        groups = robots_groups(robots)
+        rules = sorted(
+            [
+                "allow: /",
+                "disallow: /api/",
+                "disallow: /studio/",
+                f"content-signal: {CONTENT_SIGNAL}",
+            ]
+        )
+        for ua in ["*", *AI_CRAWLERS]:
+            mine = [g for g in groups if ua in g["agents"]]
+            check(
+                len(mine) == 1
+                and mine[0]["agents"] == [ua]
+                and sorted(mine[0]["rules"]) == rules,
+                f"robots has one group for {ua} alone, with the shared rules and the signal",
+            )
+        check(
+            len(groups) == 1 + len(AI_CRAWLERS),
+            f"robots has {len(groups)} groups, expected {1 + len(AI_CRAWLERS)}",
         )
 
     print(f"\n{'PASS' if not failures else 'FAIL'}: {len(failures)} failure(s)")
